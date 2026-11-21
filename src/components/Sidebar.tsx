@@ -15,8 +15,6 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   desktopOpen: boolean;
-  userEmail?: string | null;
-  onSignOut?: () => void;
 }
 
 const NAV_ITEMS: {
@@ -37,8 +35,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
   desktopOpen,
-  userEmail,
-  onSignOut,
 }) => {
   const handleNav = (id: NavSection) => {
     onSelect(id);
@@ -128,22 +124,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         <div className="border-t border-zinc-800 px-5 py-4 text-xs text-zinc-400">
-          {userEmail && (
-            <div className="mb-3 flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
-              <span className="truncate font-medium text-zinc-200" title={userEmail}>
-                {userEmail}
-              </span>
-              {onSignOut && (
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="text-xs font-medium text-zinc-400 hover:text-white whitespace-nowrap shrink-0"
-                >
-                  Salir
-                </button>
-              )}
-            </div>
-          )}
           <p className="font-medium text-zinc-200">
             GPA · RRT-Incorporation
           </p>

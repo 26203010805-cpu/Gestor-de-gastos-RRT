@@ -3,10 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { id } from '@instantdb/react';
+import { useEffect, useState } from 'react';
 import { Menu, Plus } from 'lucide-react';
-import { AuthScreen } from './components/AuthScreen';
 import { ConsoleSimulatorView } from './components/ConsoleSimulatorView';
 import { DashboardView } from './components/DashboardView';
 import { ExpenseModal } from './components/ExpenseModal';
@@ -15,7 +13,6 @@ import { MovementsView } from './components/MovementsView';
 import { Sidebar } from './components/Sidebar';
 import { TextGraphView } from './components/TextGraphView';
 import { EMPTY_STATE, INITIAL_SAMPLE_STATE } from './data/manualData';
-import { db } from './lib/db';
 import {
   CategoryId,
   Expense,
@@ -27,7 +24,6 @@ import {
 
 const STORAGE_KEY = 'gpa_state_v1';
 const LEGACY_STORAGE_KEY = 'vilagastos_state_v1';
-const AUTH_EMAIL_KEY = 'gpa_auth_email_v1';
 
 const SECTION_TITLES: Record<NavSection, string> = {
   resumen: 'Resumen Mensual',
@@ -65,63 +61,20 @@ function loadInitialState(): FinanceState {
   }
 }
 
-function loadSavedEmail(): string | null {
-  try {
-    const saved = localStorage.getItem(AUTH_EMAIL_KEY);
-    return saved && saved.trim() ? saved.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-interface WorkspaceShellProps {
-  state: FinanceState;
-  userEmail: string | null;
-  onSignOut: () => void;
-  onUpdateConfig: (nextIncome: number, nextBudget: number) => void;
-  onAddExpense: (data: {
-    category: CategoryId;
-    amount: number;
-    description: string;
-    date: string;
-  }) => void;
-  onDeleteExpense: (id: string) => void;
-  onAddExtraIncome: (data: {
-    source: string;
-    amount: number;
-    date: string;
-  }) => void;
-  onDeleteExtraIncome: (id: string) => void;
-  onApplyConsoleSession: (data: {
-    income: number;
-    budget: number;
-    expenses: Expense[];
-  }) => void;
-  onImportState: (imported: FinanceState) => void;
-  onResetSample: () => void;
-  onResetEmpty: () => void;
-  onSaveFeedback: (feedback: UsabilityFeedback) => void;
-}
-
-const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
-  state,
-  userEmail,
-  onSignOut,
-  onUpdateConfig,
-  onAddExpense,
-  onDeleteExpense,
-  onAddExtraIncome,
-  onDeleteExtraIncome,
-  onApplyConsoleSession,
-  onImportState,
-  onResetSample,
-  onResetEmpty,
-  onSaveFeedback,
-}) => {
+export default function App() {
+  const [state, setState] = useState<FinanceState>(loadInitialState);
   const [activeSection, setActiveSection] = useState<NavSection>('resumen');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignorar si almacenamiento local está restringido
+    }
+  }, [state]);
 
   const handleToggleMenu = () => {
     if (window.innerWidth >= 1024) {
@@ -129,6 +82,88 @@ const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     } else {
       setMobileMenuOpen((prev) => !prev);
     }
+  };
+
+  const handleUpdateConfig = (nextIncome: number, nextBudget: number) => {
+    setState((prev) => ({
+      ...prev,
+      monthlyBaseIncome: nextIncome,
+      budget: nextBudget,
+    }));
+  };
+
+  const handleAddExpense = (data: {
+    category: CategoryId;
+    amount: number;
+    description: string;
+    date: string;
+  }) => {
+    const entry: Expense = {
+      id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      category: data.category,
+      amount: data.amount,
+      description: data.description,
+      date: data.date,
+      createdAt: Date.now(),
+    };
+    setState((prev) => ({
+      ...prev,
+      expenses: [entry, ...prev.expenses],
+    }));
+  };
+
+  const handleDeleteExpense = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      expenses: prev.expenses.filter((item) => item.id !== id),
+    }));
+  };
+
+  const handleAddExtraIncome = (data: {
+    source: string;
+    amount: number;
+    date: string;
+  }) => {
+    const entry: IncomeEntry = {
+      id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      source: data.source,
+      amount: data.amount,
+      date: data.date,
+      createdAt: Date.now(),
+    };
+    setState((prev) => ({
+      ...prev,
+      extraIncomes: [entry, ...prev.extraIncomes],
+    }));
+  };
+
+  const handleDeleteExtraIncome = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      extraIncomes: prev.extraIncomes.filter((item) => item.id !== id),
+    }));
+  };
+
+  const handleApplyConsoleSession = (data: {
+    income: number;
+    budget: number;
+    expenses: Expense[];
+  }) => {
+    setState((prev) => ({
+      ...prev,
+      monthlyBaseIncome: data.income,
+      extraIncomes: [],
+      budget: data.budget,
+      expenses: data.expenses,
+    }));
+    setActiveSection('resumen');
+  };
+
+  const handleSaveFeedback = (feedback: UsabilityFeedback) => {
+    setState((prev) => ({
+      ...prev,
+      feedback,
+    }));
   };
 
   return (
@@ -139,8 +174,6 @@ const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         desktopOpen={desktopSidebarOpen}
-        userEmail={userEmail}
-        onSignOut={onSignOut}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -195,7 +228,7 @@ const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               extraIncomes={state.extraIncomes}
               budget={state.budget}
               expenses={state.expenses}
-              onUpdateConfig={onUpdateConfig}
+              onUpdateConfig={handleUpdateConfig}
               onNavigate={setActiveSection}
               onOpenExpenseModal={() => setExpenseModalOpen(true)}
             />
@@ -206,12 +239,12 @@ const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               monthlyBaseIncome={state.monthlyBaseIncome}
               extraIncomes={state.extraIncomes}
               expenses={state.expenses}
-              onAddExpense={onAddExpense}
-              onDeleteExpense={onDeleteExpense}
-              onAddExtraIncome={onAddExtraIncome}
-              onDeleteExtraIncome={onDeleteExtraIncome}
+              onAddExpense={handleAddExpense}
+              onDeleteExpense={handleDeleteExpense}
+              onAddExtraIncome={handleAddExtraIncome}
+              onDeleteExtraIncome={handleDeleteExtraIncome}
               onUpdateBaseIncome={(amount) =>
-                onUpdateConfig(amount, state.budget)
+                setState((prev) => ({ ...prev, monthlyBaseIncome: amount }))
               }
             />
           )}
@@ -227,20 +260,17 @@ const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
           {activeSection === 'consola' && (
             <ConsoleSimulatorView
-              onApplySessionToApp={(session) => {
-                onApplyConsoleSession(session);
-                setActiveSection('resumen');
-              }}
+              onApplySessionToApp={handleApplyConsoleSession}
             />
           )}
 
           {activeSection === 'manual' && (
             <ManualSupportView
               state={state}
-              onImportState={onImportState}
-              onResetSample={onResetSample}
-              onResetEmpty={onResetEmpty}
-              onSaveFeedback={onSaveFeedback}
+              onImportState={(imported) => setState(imported)}
+              onResetSample={() => setState(INITIAL_SAMPLE_STATE)}
+              onResetEmpty={() => setState(EMPTY_STATE)}
+              onSaveFeedback={handleSaveFeedback}
             />
           )}
         </main>
@@ -249,333 +279,8 @@ const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       <ExpenseModal
         isOpen={expenseModalOpen}
         onClose={() => setExpenseModalOpen(false)}
-        onAddExpense={onAddExpense}
+        onAddExpense={handleAddExpense}
       />
     </div>
   );
-};
-
-const LocalAppShell: React.FC = () => {
-  const [userEmail, setUserEmail] = useState<string | null>(loadSavedEmail);
-  const [state, setState] = useState<FinanceState>(loadInitialState);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignorar si almacenamiento local está restringido
-    }
-  }, [state]);
-
-  const handleSignIn = (email: string) => {
-    setUserEmail(email);
-    try {
-      localStorage.setItem(AUTH_EMAIL_KEY, email);
-    } catch {
-      // Ignorar si almacenamiento local está restringido
-    }
-  };
-
-  const handleSignOut = () => {
-    setUserEmail(null);
-    try {
-      localStorage.removeItem(AUTH_EMAIL_KEY);
-    } catch {
-      // Ignorar
-    }
-  };
-
-  if (!userEmail) {
-    return <AuthScreen mode="local" onLocalSignIn={handleSignIn} />;
-  }
-
-  return (
-    <WorkspaceShell
-      state={state}
-      userEmail={userEmail}
-      onSignOut={handleSignOut}
-      onUpdateConfig={(nextIncome, nextBudget) =>
-        setState((prev) => ({
-          ...prev,
-          monthlyBaseIncome: nextIncome,
-          budget: nextBudget,
-        }))
-      }
-      onAddExpense={(data) =>
-        setState((prev) => ({
-          ...prev,
-          expenses: [
-            {
-              id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              category: data.category,
-              amount: data.amount,
-              description: data.description,
-              date: data.date,
-              createdAt: Date.now(),
-            },
-            ...prev.expenses,
-          ],
-        }))
-      }
-      onDeleteExpense={(expenseId) =>
-        setState((prev) => ({
-          ...prev,
-          expenses: prev.expenses.filter((item) => item.id !== expenseId),
-        }))
-      }
-      onAddExtraIncome={(data) =>
-        setState((prev) => ({
-          ...prev,
-          extraIncomes: [
-            {
-              id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              source: data.source,
-              amount: data.amount,
-              date: data.date,
-              createdAt: Date.now(),
-            },
-            ...prev.extraIncomes,
-          ],
-        }))
-      }
-      onDeleteExtraIncome={(incomeId) =>
-        setState((prev) => ({
-          ...prev,
-          extraIncomes: prev.extraIncomes.filter((item) => item.id !== incomeId),
-        }))
-      }
-      onApplyConsoleSession={(session) =>
-        setState((prev) => ({
-          ...prev,
-          monthlyBaseIncome: session.income,
-          extraIncomes: [],
-          budget: session.budget,
-          expenses: session.expenses,
-        }))
-      }
-      onImportState={(imported) => setState(imported)}
-      onResetSample={() => setState(INITIAL_SAMPLE_STATE)}
-      onResetEmpty={() => setState(EMPTY_STATE)}
-      onSaveFeedback={(feedback) => setState((prev) => ({ ...prev, feedback }))}
-    />
-  );
-};
-
-type InstantClient = NonNullable<typeof db>;
-
-const InstantWorkspace: React.FC<{
-  client: InstantClient;
-  userId: string;
-  userEmail: string;
-}> = ({ client, userId, userEmail }) => {
-  const { data, isLoading } = client.useQuery({
-    budgets: { $: { where: { ownerId: userId } } },
-    incomes: { $: { where: { ownerId: userId } } },
-    expenses: { $: { where: { ownerId: userId } } },
-    feedbacks: { $: { where: { ownerId: userId } } },
-  });
-
-  const activeBudgetRecord = data?.budgets?.[0];
-
-  const financeState: FinanceState = useMemo(() => {
-    const expenses: Expense[] = (data?.expenses ?? []).map((item) => ({
-      id: item.id,
-      category: (item.category as CategoryId) || 'otros',
-      amount: item.amount,
-      description: item.description,
-      date: item.date,
-      createdAt: item.createdAt,
-    }));
-
-    const extraIncomes: IncomeEntry[] = (data?.incomes ?? []).map((item) => ({
-      id: item.id,
-      source: item.source,
-      amount: item.amount,
-      date: item.date,
-      createdAt: item.createdAt,
-    }));
-
-    const lastFeedback = data?.feedbacks?.[0];
-
-    return {
-      monthlyBaseIncome: activeBudgetRecord?.monthlyBaseIncome ?? 0,
-      budget: activeBudgetRecord?.budgetLimit ?? 0,
-      extraIncomes,
-      expenses,
-      feedback: lastFeedback
-        ? {
-            rating: lastFeedback.rating,
-            easeOfUse: lastFeedback.easeOfUse,
-            comment: lastFeedback.comment,
-            submittedAt: lastFeedback.submittedAt,
-          }
-        : null,
-    };
-  }, [data, activeBudgetRecord]);
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-black text-sm text-zinc-400">
-        Cargando tu espacio financiero...
-      </div>
-    );
-  }
-
-  const updateConfig = (nextIncome: number, nextBudget: number) => {
-    const recordId = activeBudgetRecord?.id ?? id();
-    client.transact(
-      client.tx.budgets[recordId].update({
-        ownerId: userId,
-        monthlyBaseIncome: nextIncome,
-        budgetLimit: nextBudget,
-        monthKey: new Date().toISOString().slice(0, 7),
-        updatedAt: Date.now(),
-      })
-    );
-  };
-
-  const replaceAllWith = (target: FinanceState) => {
-    const deletes = [
-      ...(data?.expenses ?? []).map((item) =>
-        client.tx.expenses[item.id].delete()
-      ),
-      ...(data?.incomes ?? []).map((item) =>
-        client.tx.incomes[item.id].delete()
-      ),
-    ];
-
-    const budgetId = activeBudgetRecord?.id ?? id();
-    const budgetTx = client.tx.budgets[budgetId].update({
-      ownerId: userId,
-      monthlyBaseIncome: target.monthlyBaseIncome,
-      budgetLimit: target.budget,
-      monthKey: new Date().toISOString().slice(0, 7),
-      updatedAt: Date.now(),
-    });
-
-    const creates = [
-      ...target.expenses.map((item) =>
-        client.tx.expenses[id()].update({
-          ownerId: userId,
-          category: item.category,
-          amount: item.amount,
-          description: item.description,
-          date: item.date,
-          createdAt: item.createdAt,
-        })
-      ),
-      ...target.extraIncomes.map((item) =>
-        client.tx.incomes[id()].update({
-          ownerId: userId,
-          source: item.source,
-          amount: item.amount,
-          date: item.date,
-          createdAt: item.createdAt,
-        })
-      ),
-    ];
-
-    client.transact([...deletes, budgetTx, ...creates]);
-  };
-
-  return (
-    <WorkspaceShell
-      state={financeState}
-      userEmail={userEmail}
-      onSignOut={() => client.auth.signOut()}
-      onUpdateConfig={updateConfig}
-      onAddExpense={(item) => {
-        client.transact(
-          client.tx.expenses[id()].update({
-            ownerId: userId,
-            category: item.category,
-            amount: item.amount,
-            description: item.description,
-            date: item.date,
-            createdAt: Date.now(),
-          })
-        );
-      }}
-      onDeleteExpense={(expenseId) => {
-        client.transact(client.tx.expenses[expenseId].delete());
-      }}
-      onAddExtraIncome={(item) => {
-        client.transact(
-          client.tx.incomes[id()].update({
-            ownerId: userId,
-            source: item.source,
-            amount: item.amount,
-            date: item.date,
-            createdAt: Date.now(),
-          })
-        );
-      }}
-      onDeleteExtraIncome={(incomeId) => {
-        client.transact(client.tx.incomes[incomeId].delete());
-      }}
-      onApplyConsoleSession={(session) => {
-        replaceAllWith({
-          monthlyBaseIncome: session.income,
-          budget: session.budget,
-          extraIncomes: [],
-          expenses: session.expenses,
-          feedback: financeState.feedback,
-        });
-      }}
-      onImportState={replaceAllWith}
-      onResetSample={() => replaceAllWith(INITIAL_SAMPLE_STATE)}
-      onResetEmpty={() => replaceAllWith(EMPTY_STATE)}
-      onSaveFeedback={(feedback) => {
-        const fbId = data?.feedbacks?.[0]?.id ?? id();
-        client.transact(
-          client.tx.feedbacks[fbId].update({
-            ownerId: userId,
-            rating: feedback.rating,
-            easeOfUse: feedback.easeOfUse,
-            comment: feedback.comment,
-            submittedAt: feedback.submittedAt,
-          })
-        );
-      }}
-    />
-  );
-};
-
-const InstantAppShell: React.FC<{ client: InstantClient }> = ({ client }) => {
-  const { isLoading, user } = client.useAuth();
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-black text-sm text-zinc-400">
-        Verificando sesión...
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <AuthScreen
-        mode="instant"
-        onSendMagicCode={(email) => client.auth.sendMagicCode({ email })}
-        onVerifyMagicCode={(email, code) =>
-          client.auth.signInWithMagicCode({ email, code })
-        }
-      />
-    );
-  }
-
-  return (
-    <InstantWorkspace
-      client={client}
-      userId={user.id}
-      userEmail={user.email ?? 'Usuario'}
-    />
-  );
-};
-
-export default function App() {
-  if (db) {
-    return <InstantAppShell client={db} />;
-  }
-  return <LocalAppShell />;
 }
