@@ -1,0 +1,6 @@
+{
+  "name": "VilaGastos — Gestor de Gastos Personales",
+  "description": "Aplicación de finanzas personales en soles (S/) para registrar ingresos, presupuestos mensuales, gastos por categoría, alertas de presupuesto y gráficos de texto.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
