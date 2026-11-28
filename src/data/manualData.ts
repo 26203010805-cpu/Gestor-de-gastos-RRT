@@ -1,110 +1,259 @@
-import { CategoryId, FinanceState } from '../types/finance';
+import { CategoryNode, Expense, FinanceState } from '../types/finance';
 
-export interface CategoryMeta {
-  id: CategoryId;
-  code: number;
-  label: string;
-  description: string;
-  barColor: string;
-  dotColor: string;
-}
-
-export const CATEGORIES: CategoryMeta[] = [
-  {
-    id: 'comida',
-    code: 1,
-    label: 'Comida',
-    description: 'Menú, mercado, abarrotes y cafés',
-    barColor: 'bg-emerald-600',
-    dotColor: 'text-emerald-700',
-  },
-  {
-    id: 'transporte',
-    code: 2,
-    label: 'Transporte',
-    description: 'Metropolitano, corredor, pasajes y taxi',
-    barColor: 'bg-sky-600',
-    dotColor: 'text-sky-700',
-  },
-  {
-    id: 'ocio',
-    code: 3,
-    label: 'Ocio',
-    description: 'Salidas, cine, suscripciones y recreación',
-    barColor: 'bg-amber-600',
-    dotColor: 'text-amber-700',
-  },
-  {
-    id: 'otros',
-    code: 4,
-    label: 'Otros',
-    description: 'Copias, recargas, farmacia e imprevistos',
-    barColor: 'bg-slate-600',
-    dotColor: 'text-slate-700',
-  },
+export const MONTHS: string[] = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
 ];
 
-export function getCategoryMeta(id: CategoryId): CategoryMeta {
-  return CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[3];
+export const INITIAL_CATEGORIES: CategoryNode[] = [
+  { id: 0, name: 'Gastos totales', parentId: null },
+  // Categorias principales (nivel 1)
+  { id: 1, name: 'Gastos operativos', parentId: 0 },
+  { id: 2, name: 'Gastos administrativos', parentId: 0 },
+  { id: 3, name: 'Gastos comerciales', parentId: 0 },
+  { id: 4, name: 'Otros', parentId: 0 },
+  // Gastos operativos (padre = 1)
+  { id: 5, name: 'Alimentacion', parentId: 1 },
+  { id: 6, name: 'Transporte', parentId: 1 },
+  { id: 7, name: 'Vivienda', parentId: 1 },
+  { id: 8, name: 'Servicios basicos', parentId: 1 },
+  { id: 9, name: 'Salud', parentId: 1 },
+  // Gastos administrativos (padre = 2)
+  { id: 10, name: 'Educacion', parentId: 2 },
+  { id: 11, name: 'Internet y telefonia', parentId: 2 },
+  { id: 12, name: 'Suscripciones', parentId: 2 },
+  { id: 13, name: 'Otros gastos personales', parentId: 2 },
+  // Gastos comerciales (padre = 3)
+  { id: 14, name: 'Compras personales', parentId: 3 },
+  { id: 15, name: 'Entretenimiento', parentId: 3 },
+  { id: 16, name: 'Ropa y accesorios', parentId: 3 },
+  { id: 17, name: 'Delivery', parentId: 3 },
+];
+
+export function getCategoryById(
+  categories: CategoryNode[],
+  id: number
+): CategoryNode | undefined {
+  return categories.find((c) => c.id === id);
 }
 
-export function getCategoryByCode(code: number): CategoryMeta | null {
-  return CATEGORIES.find((c) => c.code === code) ?? null;
+export function getCategoryName(
+  categories: CategoryNode[],
+  id: number
+): string {
+  return getCategoryById(categories, id)?.name ?? 'Otros';
+}
+
+export function getCategoryDepth(
+  categories: CategoryNode[],
+  id: number
+): number {
+  let depth = 0;
+  let current = getCategoryById(categories, id);
+  const visited = new Set<number>();
+  while (current && current.parentId !== null && !visited.has(current.id)) {
+    visited.add(current.id);
+    depth += 1;
+    current = getCategoryById(categories, current.parentId);
+  }
+  return depth;
+}
+
+export function isCategoryDescendantOrSelf(
+  categories: CategoryNode[],
+  categoryId: number,
+  ancestorId: number
+): boolean {
+  let currentId: number | null = categoryId;
+  const visited = new Set<number>();
+  while (currentId !== null && !visited.has(currentId)) {
+    if (currentId === ancestorId) return true;
+    visited.add(currentId);
+    const node = getCategoryById(categories, currentId);
+    currentId = node ? node.parentId : null;
+  }
+  return false;
+}
+
+export function calculateCategoryMonthTotal(
+  categories: CategoryNode[],
+  expenses: Expense[],
+  categoryId: number,
+  month: number
+): number {
+  return expenses
+    .filter(
+      (exp) =>
+        exp.month === month &&
+        isCategoryDescendantOrSelf(categories, exp.categoryId, categoryId)
+    )
+    .reduce((acc, exp) => acc + exp.amount, 0);
+}
+
+export function getLeafCategories(
+  categories: CategoryNode[]
+): CategoryNode[] {
+  const parentIds = new Set(
+    categories
+      .map((c) => c.parentId)
+      .filter((p): p is number => p !== null)
+  );
+  return categories.filter((c) => c.id !== 0 && !parentIds.has(c.id));
+}
+
+export function getTreeStats(categories: CategoryNode[]): {
+  totalCategories: number;
+  leafCount: number;
+  maxDepth: number;
+} {
+  const nonRoot = categories.filter((c) => c.id !== 0);
+  const leaves = getLeafCategories(categories);
+  let maxDepth = 0;
+  for (const node of nonRoot) {
+    const d = getCategoryDepth(categories, node.id);
+    if (d > maxDepth) maxDepth = d;
+  }
+  return {
+    totalCategories: nonRoot.length,
+    leafCount: leaves.length,
+    maxDepth,
+  };
+}
+
+export function getOrderedCategoryOptions(
+  categories: CategoryNode[],
+  parentId: number | null = 0,
+  result: { node: CategoryNode; depth: number }[] = []
+): { node: CategoryNode; depth: number }[] {
+  const children = categories
+    .filter((c) => c.parentId === parentId)
+    .sort((a, b) => a.id - b.id);
+  for (const child of children) {
+    result.push({
+      node: child,
+      depth: getCategoryDepth(categories, child.id),
+    });
+    getOrderedCategoryOptions(categories, child.id, result);
+  }
+  return result;
 }
 
 export const INITIAL_SAMPLE_STATE: FinanceState = {
-  monthlyBaseIncome: 2000,
+  categories: INITIAL_CATEGORIES,
+  monthlyBudgets: {
+    9: 1100,
+    10: 1200,
+  },
+  selectedMonth: 10, // Noviembre
   extraIncomes: [
     {
-      id: 'inc-sample-1',
+      id: 'inc-oct-1',
+      source: 'Sueldo mensual Octubre',
+      amount: 1850,
+      month: 9,
+      date: '2026-10-05',
+      createdAt: 1759622400000,
+    },
+    {
+      id: 'inc-nov-1',
+      source: 'Sueldo mensual Noviembre',
+      amount: 2000,
+      month: 10,
+      date: '2026-11-01',
+      createdAt: 1761955200000,
+    },
+    {
+      id: 'inc-nov-2',
       source: 'Propinas y trabajos extras',
-      amount: 150,
+      amount: 250,
+      month: 10,
       date: '2026-11-10',
       createdAt: 1762732800000,
     },
   ],
-  budget: 1000,
   expenses: [
     {
-      id: 'exp-sample-1',
-      category: 'comida',
-      amount: 123,
-      description: 'Compras semanales de mercado y menú',
+      id: 'exp-oct-1',
+      categoryId: 5, // Alimentacion
+      amount: 340,
+      description: 'Compras de mercado y menú de octubre',
+      month: 9,
+      date: '2026-10-14',
+      createdAt: 1760400000000,
+    },
+    {
+      id: 'exp-oct-2',
+      categoryId: 8, // Servicios basicos
+      amount: 180,
+      description: 'Recibo de luz y agua',
+      month: 9,
+      date: '2026-10-20',
+      createdAt: 1760918400000,
+    },
+    {
+      id: 'exp-nov-1',
+      categoryId: 5, // Alimentacion
+      amount: 165,
+      description: 'Mercado semanal y menú universitario',
+      month: 10,
       date: '2026-11-12',
       createdAt: 1762905600000,
     },
     {
-      id: 'exp-sample-2',
-      category: 'transporte',
-      amount: 65,
-      description: 'Recarga de tarjeta Lima Pass y pasajes',
+      id: 'exp-nov-2',
+      categoryId: 6, // Transporte
+      amount: 75,
+      description: 'Recarga Lima Pass y pasajes',
+      month: 10,
       date: '2026-11-13',
       createdAt: 1762992000000,
     },
     {
-      id: 'exp-sample-3',
-      category: 'ocio',
-      amount: 90,
-      description: 'Entrada al cine y salida de fin de semana',
+      id: 'exp-nov-3',
+      categoryId: 11, // Internet y telefonia
+      amount: 89.9,
+      description: 'Plan de telefonía móvil e internet',
+      month: 10,
       date: '2026-11-15',
       createdAt: 1763164800000,
     },
     {
-      id: 'exp-sample-4',
-      category: 'otros',
-      amount: 42.5,
-      description: 'Impresiones universitarias y recarga móvil',
+      id: 'exp-nov-4',
+      categoryId: 15, // Entretenimiento
+      amount: 95,
+      description: 'Cine y salida de fin de semana',
+      month: 10,
       date: '2026-11-17',
       createdAt: 1763337600000,
+    },
+    {
+      id: 'exp-nov-5',
+      categoryId: 17, // Delivery
+      amount: 42.5,
+      description: 'Pedido de cena por aplicativo',
+      month: 10,
+      date: '2026-11-19',
+      createdAt: 1763510400000,
     },
   ],
   feedback: null,
 };
 
 export const EMPTY_STATE: FinanceState = {
-  monthlyBaseIncome: 0,
+  categories: INITIAL_CATEGORIES,
+  monthlyBudgets: {},
+  selectedMonth: 10,
   extraIncomes: [],
-  budget: 0,
   expenses: [],
   feedback: null,
 };
@@ -118,49 +267,121 @@ export const TEAM_MEMBERS = [
   'Vila Maldonado Graciela Jazmine',
 ];
 
-export const TROUBLESHOOTING_ITEMS = [
-  {
-    symptom: 'La ventana de la consola se cierra instantáneamente al terminar.',
-    cause: 'El flujo llega al return 0 sin detenerse en sistemas operativos actuales.',
-    solution:
-      'En esta versión web el resumen permanece visible de forma permanente; en C++ se usa system("pause") o ejecución desde consola CMD activa.',
-  },
-  {
-    symptom: 'Cálculos extraños o infinitos en el saldo mensual.',
-    cause: 'El usuario digitó caracteres alfabéticos (letras) o negativos en campos flotantes (float).',
-    solution:
-      'Se implementó validación estricta de entrada numérica positiva y limpieza de flujo ante caracteres inválidos.',
-  },
-  {
-    symptom: 'Incoherencia visual en la escala del gráfico de texto impreso.',
-    cause: 'Desfase técnico entre la escala real del bucle (/ 20) y el comentario explicativo (S/ 50).',
-    solution:
-      'Se unificó el código y la leyenda visual para reflejar con precisión que cada barra "|" equivale a S/ 20.',
-  },
-  {
-    symptom: 'Las categorías elegidas no se reflejaban en el resumen.',
-    cause: 'La versión inicial acumulaba todos los montos únicamente en totalGastos.',
-    solution:
-      'Ahora se totaliza por separado Comida, Transporte, Ocio y Otros con porcentaje y gráfico por categoría.',
-  },
+export const GLOSSARY_ITEMS = [
+  { term: 'Árbol jerárquico', meaning: 'Estructura donde cada categoría puede contener subcategorías hijas' },
+  { term: 'Nodo padre', meaning: 'Categoría principal que agrupa y suma los gastos de sus subcategorías' },
+  { term: 'Categoría terminal', meaning: 'Categoría hoja del árbol que no tiene subcategorías hijas' },
+  { term: 'pertenece()', meaning: 'Función recursiva/iterativa que verifica si una categoría desciende de otra' },
+  { term: 'struct Movimiento', meaning: 'Registro que agrupa concepto, monto, mes y categoría' },
+  { term: 'Ingreso', meaning: 'Dinero que recibe el usuario en un mes específico' },
+  { term: 'Presupuesto', meaning: 'Tope máximo planificado de gastos mensuales' },
+  { term: 'Saldo', meaning: 'Dinero disponible: ingresos del mes menos gastos del mes' },
+  { term: 'Dev-C++', meaning: 'Entorno donde se compila y ejecuta el código C++' },
 ];
 
-export const GLOSSARY_ITEMS = [
-  { term: 'Variable', meaning: 'Espacio donde el programa guarda un dato' },
-  { term: 'float', meaning: 'Tipo de dato para números con decimales' },
-  { term: 'int', meaning: 'Tipo de dato para números enteros' },
-  { term: 'char', meaning: "Tipo de dato para una letra, como 's' o 'n'" },
-  { term: 'cin', meaning: 'Instrucción para leer lo que escribe el usuario' },
-  { term: 'cout', meaning: 'Instrucción para mostrar texto en pantalla' },
-  { term: 'do-while', meaning: 'Ciclo que se repite mientras se cumpla una condición' },
-  { term: 'for', meaning: 'Ciclo que se repite una cantidad de veces' },
-  { term: 'if-else', meaning: 'Decisión: si pasa algo hace una cosa, si no, hace otra' },
-  { term: 'Ingreso', meaning: 'Dinero que recibe el usuario en el mes' },
-  { term: 'Presupuesto', meaning: 'Dinero máximo que el usuario planea gastar' },
-  { term: 'Saldo', meaning: 'Dinero que queda: ingreso menos gastos' },
-  { term: 'Dev-C++', meaning: 'Programa donde se escribe y ejecuta el código C++' },
-  { term: '.exe', meaning: 'Archivo ejecutable compilado para abrir el programa en Windows' },
-];
+export const HIERARCHICAL_CPP_CODE = `#include <iostream>
+#include <string>
+#include <iomanip>
+#include <limits>
+using namespace std;
+
+//=============================================
+// GESTOR DE GASTOS PERSONALES - GPA
+// Arbol jerarquico de categorias
+//=============================================
+
+const int N = 100;
+const int MAX = 500;
+
+string nombre[N];
+int padre[N];
+double total[N];
+int cantidad = 18;
+
+string meses[12] = {
+    "Enero", "Febrero", "Marzo", "Abril",
+    "Mayo", "Junio", "Julio", "Agosto",
+    "Septiembre", "Octubre", "Noviembre", "Diciembre"
+};
+
+struct Movimiento {
+    string concepto;
+    double monto;
+    int mes;
+    int categoria;
+};
+
+Movimiento movimientos[MAX];
+int cantidadMovimientos = 0;
+
+int leerEntero(string mensaje, int minimo, int maximo);
+double leerMonto();
+string leerTexto(string mensaje);
+void inicializar();
+void mostrarMeses();
+int nivel(int indice);
+void mostrarCategorias();
+void agregarCategoria();
+double calcularIngresos(int mes);
+double calcularGastos(int mes);
+double calcularCategoria(int categoria, int mes);
+void registrarIngreso();
+void registrarGasto();
+bool pertenece(int categoria, int ancestro);
+void mostrarIngresos();
+void mostrarGastos();
+void mostrarArbol(int nodo, int mes, int espacio);
+void resumenMensual();
+void historialAnual();
+void estadisticasArbol();
+void reporteCategorias();
+
+int main() {
+    inicializar();
+    int opcion;
+    do {
+        cout << "\\n========================================\\n";
+        cout << "       GESTOR DE GASTOS PERSONALES\\n";
+        cout << "========================================\\n";
+        cout << "1. Registrar ingreso\\n";
+        cout << "2. Registrar gasto\\n";
+        cout << "3. Agregar categoria\\n";
+        cout << "4. Mostrar ingresos del mes\\n";
+        cout << "5. Mostrar gastos del mes\\n";
+        cout << "6. Resumen financiero mensual\\n";
+        cout << "7. Historial anual\\n";
+        cout << "8. Mostrar arbol de categorias\\n";
+        cout << "9. Reporte por categorias\\n";
+        cout << "10. Estadisticas del arbol\\n";
+        cout << "11. Salir\\n";
+        cout << "========================================\\n";
+
+        opcion = leerEntero("Seleccione una opcion: ", 1, 11);
+
+        switch (opcion) {
+            case 1: registrarIngreso(); break;
+            case 2: registrarGasto(); break;
+            case 3: agregarCategoria(); break;
+            case 4: mostrarIngresos(); break;
+            case 5: mostrarGastos(); break;
+            case 6: resumenMensual(); break;
+            case 7: historialAnual(); break;
+            case 8: {
+                mostrarMeses();
+                int mes = leerEntero("Seleccione el mes: ", 1, 12);
+                cout << "\\n========== ARBOL DE CATEGORIAS ==========\\n";
+                mostrarArbol(0, mes - 1, 0);
+                break;
+            }
+            case 9: reporteCategorias(); break;
+            case 10: estadisticasArbol(); break;
+            case 11:
+                cout << "\\nGracias por utilizar el programa.\\nHasta pronto.\\n";
+                break;
+        }
+    } while (opcion != 11);
+    return 0;
+}`;
 
 export const ORIGINAL_CPP_CODE = `#include <iostream>
 using namespace std;
@@ -216,136 +437,14 @@ int main() {
         cout << "Estas dentro de tu presupuesto." << endl << endl;
     }
 
-    // Grafico de texto (nota original: corregir escala S/ 20 vs S/ 50)
     cout << "--- GRAFICO DE TEXTO ---" << endl;
     cout << "Ingresos: ";
-    for (int i = 0; i < ingreso / 20; i++) {
-        cout << "|";
-    }
+    for (int i = 0; i < ingreso / 20; i++) cout << "|";
     cout << " S/ " << ingreso << endl;
 
     cout << "Gastos:   ";
-    for (int i = 0; i < totalGastos / 20; i++) {
-        cout << "|";
-    }
+    for (int i = 0; i < totalGastos / 20; i++) cout << "|";
     cout << " S/ " << totalGastos << endl;
 
-    cout << endl << "Gracias por usar el Gestor de Gastos Personales." << endl;
-    cout << endl << "Presione cualquier tecla para salir...";
-    system("pause");
-    return 0;
-}`;
-
-export const IMPROVED_CPP_CODE = `#include <iostream>
-#include <fstream>
-#include <limits>
-#include <string>
-using namespace std;
-
-// Lee un numero decimal validado (no acepta letras ni negativos)
-float leerMontoValido(const string& mensaje, bool permitirCero = false) {
-    float valor;
-    while (true) {
-        cout << mensaje;
-        if (cin >> valor && (permitirCero ? valor >= 0 : valor > 0)) {
-            return valor;
-        }
-        cout << "Error: Ingrese un monto numerico valido mayor a cero." << endl;
-        cin.clear();
-        cin.ignore(numeric_limits<streamsize>::max(), '\\n');
-    }
-}
-
-int leerCategoriaValida() {
-    int cat;
-    while (true) {
-        cout << "Elija categoria (1-4): ";
-        if (cin >> cat && cat >= 1 && cat <= 4) {
-            return cat;
-        }
-        cout << "Error: Seleccione una categoria valida entre 1 y 4." << endl;
-        cin.clear();
-        cin.ignore(numeric_limits<streamsize>::max(), '\\n');
-    }
-}
-
-void mostrarGraficoTexto(const string& etiqueta, float monto) {
-    // Escala unificada: cada '|' equivale exactamente a S/ 20
-    cout << etiqueta;
-    int barras = static_cast<int>(monto / 20.0f);
-    for (int i = 0; i < barras; i++) {
-        cout << "|";
-    }
-    cout << " S/ " << monto << endl;
-}
-
-void guardarResumenEnArchivo(float ingreso, float presupuesto, float catTotales[], float totalGastos, float saldo) {
-    ofstream archivo("gpa_resumen.txt");
-    if (archivo.is_open()) {
-        archivo << "=== GPA - RESUMEN MENSUAL ===" << endl;
-        archivo << "Ingreso mensual: S/ " << ingreso << endl;
-        archivo << "Presupuesto:     S/ " << presupuesto << endl;
-        archivo << "Comida:          S/ " << catTotales[0] << endl;
-        archivo << "Transporte:      S/ " << catTotales[1] << endl;
-        archivo << "Ocio:            S/ " << catTotales[2] << endl;
-        archivo << "Otros:           S/ " << catTotales[3] << endl;
-        archivo << "Total gastos:    S/ " << totalGastos << endl;
-        archivo << "Saldo restante:  S/ " << saldo << endl;
-        archivo.close();
-        cout << "Datos guardados en 'gpa_resumen.txt'." << endl;
-    }
-}
-
-int main() {
-    float ingreso = 0, presupuesto = 0, totalGastos = 0, saldo = 0;
-    float gastosPorCategoria[4] = {0, 0, 0, 0};
-    char otro = 's';
-
-    cout << "=== GPA: GESTOR DE GASTOS PERSONALES ===" << endl << endl;
-    ingreso = leerMontoValido("Ingrese su ingreso mensual: S/ ", true);
-    presupuesto = leerMontoValido("Ingrese su presupuesto mensual: S/ ", true);
-    cout << endl;
-
-    do {
-        cout << "--- Registrar Gasto ---" << endl;
-        cout << "1. Comida | 2. Transporte | 3. Ocio | 4. Otros" << endl;
-        int categoria = leerCategoriaValida();
-        float monto = leerMontoValido("Ingrese el monto del gasto: S/ ");
-
-        gastosPorCategoria[categoria - 1] += monto;
-        totalGastos += monto;
-        cout << "Gasto registrado correctamente." << endl << endl;
-
-        cout << "Desea ingresar otro gasto? (s/n): ";
-        cin >> otro;
-        cout << endl;
-    } while (otro == 's' || otro == 'S');
-
-    saldo = ingreso - totalGastos;
-
-    cout << "========== RESUMEN ==========" << endl;
-    cout << "Ingreso mensual: S/ " << ingreso << endl;
-    cout << "Total gastos:    S/ " << totalGastos << endl;
-    cout << "Saldo:           S/ " << saldo << endl;
-    cout << "--- Desglose por Categoria ---" << endl;
-    cout << "1. Comida:     S/ " << gastosPorCategoria[0] << endl;
-    cout << "2. Transporte: S/ " << gastosPorCategoria[1] << endl;
-    cout << "3. Ocio:       S/ " << gastosPorCategoria[2] << endl;
-    cout << "4. Otros:      S/ " << gastosPorCategoria[3] << endl << endl;
-
-    if (totalGastos > presupuesto) {
-        cout << "*** ALERTA: Has superado tu presupuesto! ***" << endl;
-        cout << "Te pasaste por: S/ " << totalGastos - presupuesto << endl << endl;
-    } else if (presupuesto > 0 && totalGastos >= presupuesto * 0.8f) {
-        cout << "AVISO: Estas cerca del limite de tu presupuesto." << endl << endl;
-    } else {
-        cout << "Estas dentro de tu presupuesto." << endl << endl;
-    }
-
-    cout << "--- GRAFICO DE TEXTO (cada | = S/ 20) ---" << endl;
-    mostrarGraficoTexto("Ingresos: ", ingreso);
-    mostrarGraficoTexto("Gastos:   ", totalGastos);
-
-    guardarResumenEnArchivo(ingreso, presupuesto, gastosPorCategoria, totalGastos, saldo);
     return 0;
 }`;

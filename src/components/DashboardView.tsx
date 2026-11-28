@@ -2,16 +2,20 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Briefcase,
   CheckCircle2,
+  Package,
   Pencil,
   ShieldAlert,
-  Utensils,
-  Bus,
-  Gamepad2,
-  Package,
+  ShoppingBag,
+  Wrench,
 } from 'lucide-react';
-import { CATEGORIES, getCategoryMeta } from '../data/manualData';
-import { CategoryId, Expense, IncomeEntry, NavSection } from '../types/finance';
+import {
+  MONTHS,
+  calculateCategoryMonthTotal,
+  getCategoryName,
+} from '../data/manualData';
+import { CategoryNode, Expense, IncomeEntry, NavSection } from '../types/finance';
 import {
   formatShortDate,
   formatSoles,
@@ -20,39 +24,48 @@ import {
 } from '../utils/format';
 
 interface DashboardViewProps {
-  monthlyBaseIncome: number;
-  extraIncomes: IncomeEntry[];
-  budget: number;
+  categories: CategoryNode[];
+  selectedMonth: number;
+  onSelectMonth: (month: number) => void;
+  monthlyBudgets: Record<number, number>;
+  incomes: IncomeEntry[];
   expenses: Expense[];
-  onUpdateConfig: (nextIncome: number, nextBudget: number) => void;
+  onUpdateMonthBudget: (month: number, nextBudget: number) => void;
   onNavigate: (section: NavSection) => void;
   onOpenExpenseModal: () => void;
 }
 
-const CATEGORY_ICON: Record<CategoryId, React.ComponentType<{ className?: string }>> = {
-  comida: Utensils,
-  transporte: Bus,
-  ocio: Gamepad2,
-  otros: Package,
+const BRANCH_STYLE: Record<
+  number,
+  { barColor: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  1: { barColor: 'bg-emerald-500', icon: Wrench },
+  2: { barColor: 'bg-sky-500', icon: Briefcase },
+  3: { barColor: 'bg-amber-500', icon: ShoppingBag },
+  4: { barColor: 'bg-zinc-500', icon: Package },
 };
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
-  monthlyBaseIncome,
-  extraIncomes,
-  budget,
+  categories,
+  selectedMonth,
+  onSelectMonth,
+  monthlyBudgets,
+  incomes,
   expenses,
-  onUpdateConfig,
+  onUpdateMonthBudget,
   onNavigate,
   onOpenExpenseModal,
 }) => {
+  const budget = monthlyBudgets[selectedMonth] ?? 0;
   const [editingConfig, setEditingConfig] = useState(false);
-  const [incomeDraft, setIncomeDraft] = useState(String(monthlyBaseIncome));
   const [budgetDraft, setBudgetDraft] = useState(String(budget));
   const [configError, setConfigError] = useState<string | null>(null);
 
-  const extraIncomeTotal = extraIncomes.reduce((acc, item) => acc + item.amount, 0);
-  const totalIncome = monthlyBaseIncome + extraIncomeTotal;
-  const totalExpenses = expenses.reduce((acc, item) => acc + item.amount, 0);
+  const monthIncomes = incomes.filter((i) => i.month === selectedMonth);
+  const monthExpenses = expenses.filter((e) => e.month === selectedMonth);
+
+  const totalIncome = monthIncomes.reduce((acc, item) => acc + item.amount, 0);
+  const totalExpenses = monthExpenses.reduce((acc, item) => acc + item.amount, 0);
   const balance = totalIncome - totalExpenses;
 
   const isOverBudget = budget > 0 && totalExpenses > budget;
@@ -60,24 +73,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isNearBudget = budget > 0 && !isOverBudget && budgetRatio >= 0.8;
   const overAmount = Math.max(0, totalExpenses - budget);
 
-  const categoryTotals = CATEGORIES.map((cat) => {
-    const sum = expenses
-      .filter((e) => e.category === cat.id)
-      .reduce((acc, e) => acc + e.amount, 0);
-    const count = expenses.filter((e) => e.category === cat.id).length;
-    const share = totalExpenses > 0 ? (sum / totalExpenses) * 100 : 0;
-    return { ...cat, sum, count, share };
-  });
+  const levelOneBranches = categories
+    .filter((c) => c.parentId === 0)
+    .sort((a, b) => a.id - b.id)
+    .map((branch) => {
+      const sum = calculateCategoryMonthTotal(
+        categories,
+        expenses,
+        branch.id,
+        selectedMonth
+      );
+      const share = totalExpenses > 0 ? (sum / totalExpenses) * 100 : 0;
+      const style = BRANCH_STYLE[branch.id] ?? {
+        barColor: 'bg-emerald-500',
+        icon: Package,
+      };
+      return { ...branch, sum, share, ...style };
+    });
 
   const incomeBars = generateTextBars(totalIncome, 20, 65);
   const expenseBars = generateTextBars(totalExpenses, 20, 65);
 
-  const recentExpenses = [...expenses]
+  const recentExpenses = [...monthExpenses]
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 6);
 
   const startEditing = () => {
-    setIncomeDraft(String(monthlyBaseIncome));
     setBudgetDraft(String(budget));
     setConfigError(null);
     setEditingConfig(true);
@@ -85,23 +106,62 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const handleSaveConfig = (e: React.FormEvent) => {
     e.preventDefault();
-    const incVal = parseNonNegativeAmount(incomeDraft);
     const budVal = parseNonNegativeAmount(budgetDraft);
-    if (!incVal.valid || incVal.value === undefined) {
-      setConfigError(incVal.error ?? 'Ingreso mensual inválido.');
-      return;
-    }
     if (!budVal.valid || budVal.value === undefined) {
       setConfigError(budVal.error ?? 'Presupuesto mensual inválido.');
       return;
     }
-    onUpdateConfig(incVal.value, budVal.value);
+    onUpdateMonthBudget(selectedMonth, budVal.value);
     setEditingConfig(false);
     setConfigError(null);
   };
 
   return (
     <div className="space-y-6">
+      {/* Selector de mes activo */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 px-5 py-3">
+        <div className="flex items-center gap-3">
+          <label
+            htmlFor="dashboard-mes-select"
+            className="text-xs font-medium text-zinc-400"
+          >
+            Mes del resumen
+          </label>
+          <select
+            id="dashboard-mes-select"
+            value={selectedMonth}
+            onChange={(e) => {
+              onSelectMonth(Number(e.target.value));
+              setEditingConfig(false);
+            }}
+            className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white focus:border-emerald-500 focus:outline-none"
+          >
+            {MONTHS.map((m, idx) => (
+              <option key={m} value={idx}>
+                {idx + 1}. {m}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-4 text-xs">
+          <button
+            type="button"
+            onClick={() => onNavigate('arbol')}
+            className="font-medium text-zinc-300 hover:text-emerald-400 whitespace-nowrap"
+          >
+            Ver árbol jerárquico
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('anual')}
+            className="font-medium text-zinc-300 hover:text-emerald-400 whitespace-nowrap"
+          >
+            Ver historial anual
+          </button>
+        </div>
+      </div>
+
       {/* Alerta de presupuesto + Imagen lateral */}
       <div className="flex flex-col items-stretch gap-4 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
@@ -111,10 +171,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
                 <div>
                   <p className="text-sm font-semibold text-white">
-                    Configura tu ingreso y presupuesto mensual para activar el control
+                    {balance < 0
+                      ? `Advertencia: Tu saldo en ${MONTHS[selectedMonth]} es negativo`
+                      : `Configura un presupuesto límite para ${MONTHS[selectedMonth]}`}
                   </p>
                   <p className="mt-0.5 text-sm text-zinc-400">
-                    Define el tope máximo de gastos del mes para recibir alertas automáticas.
+                    {balance < 0
+                      ? 'Tus gastos superan a tus ingresos del mes.'
+                      : 'Define un tope mensual de gastos para activar alertas automáticas.'}
                   </p>
                 </div>
               </div>
@@ -123,7 +187,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={startEditing}
                 className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 whitespace-nowrap shrink-0"
               >
-                Configurar parámetros
+                Definir presupuesto
               </button>
             </div>
           ) : isOverBudget ? (
@@ -135,14 +199,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
                 <div>
                   <p className="text-sm font-semibold text-red-200">
-                    Alerta: Has superado tu presupuesto mensual
+                    Alerta: Has superado tu presupuesto de {MONTHS[selectedMonth]}
                   </p>
                   <p className="mt-0.5 text-sm text-red-300">
                     Te pasaste por{' '}
                     <span className="font-mono font-semibold text-red-100 tabular-nums">
                       {formatSoles(overAmount)}
                     </span>{' '}
-                    respecto a tu límite establecido de{' '}
+                    respecto a tu límite de{' '}
                     <span className="font-mono tabular-nums">{formatSoles(budget)}</span>.
                   </p>
                 </div>
@@ -175,7 +239,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span className="font-mono font-semibold text-amber-100 tabular-nums">
                       {formatSoles(budget - totalExpenses)}
                     </span>{' '}
-                    disponibles antes de superar tu tope mensual.
+                    disponibles en {MONTHS[selectedMonth]}.
                   </p>
                 </div>
               </div>
@@ -200,7 +264,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span className="font-mono font-semibold text-emerald-100 tabular-nums">
                       {Math.round(budgetRatio * 100)}%
                     </span>{' '}
-                    de tu tope mensual. Margen disponible:{' '}
+                    en {MONTHS[selectedMonth]}. Margen disponible:{' '}
                     <span className="font-mono font-semibold text-emerald-100 tabular-nums">
                       {formatSoles(budget - totalExpenses)}
                     </span>
@@ -214,7 +278,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-800 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-950/70 whitespace-nowrap shrink-0"
               >
                 <Pencil className="h-3.5 w-3.5" />
-                Editar ingreso / presupuesto
+                Editar presupuesto
               </button>
             </div>
           )}
@@ -229,7 +293,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Editor en línea de parámetros iniciales */}
+      {/* Editor de presupuesto mensual */}
       {editingConfig && (
         <form
           onSubmit={handleSaveConfig}
@@ -237,53 +301,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         >
           <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
             <h2 className="font-display text-base font-semibold text-white">
-              Parámetros iniciales del mes
+              Presupuesto límite de {MONTHS[selectedMonth]}
             </h2>
             <span className="text-xs text-zinc-400">
-              Variables base: ingreso y presupuesto
+              Los ingresos se registran en Ingresos y Gastos
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="edit-ingreso"
-                className="block text-sm font-medium text-zinc-300"
-              >
-                Ingreso mensual base (S/)
-              </label>
-              <input
-                id="edit-ingreso"
-                type="text"
-                inputMode="decimal"
-                value={incomeDraft}
-                onChange={(e) => {
-                  setIncomeDraft(e.target.value);
-                  if (configError) setConfigError(null);
-                }}
-                className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 font-mono text-sm text-white tabular-nums focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="edit-presupuesto"
-                className="block text-sm font-medium text-zinc-300"
-              >
-                Presupuesto máximo de gastos (S/)
-              </label>
-              <input
-                id="edit-presupuesto"
-                type="text"
-                inputMode="decimal"
-                value={budgetDraft}
-                onChange={(e) => {
-                  setBudgetDraft(e.target.value);
-                  if (configError) setConfigError(null);
-                }}
-                className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 font-mono text-sm text-white tabular-nums focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-              />
-            </div>
+          <div className="mt-4">
+            <label
+              htmlFor="edit-presupuesto"
+              className="block text-sm font-medium text-zinc-300"
+            >
+              Presupuesto máximo de gastos (S/)
+            </label>
+            <input
+              id="edit-presupuesto"
+              type="text"
+              inputMode="decimal"
+              value={budgetDraft}
+              onChange={(e) => {
+                setBudgetDraft(e.target.value);
+                if (configError) setConfigError(null);
+              }}
+              className="mt-1.5 w-full max-w-sm rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 font-mono text-sm text-white tabular-nums focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            />
           </div>
 
           {configError && (
@@ -317,21 +359,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       >
         <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-zinc-400">Ingreso mensual</p>
+            <p className="text-sm font-medium text-zinc-400">
+              Ingresos ({MONTHS[selectedMonth]})
+            </p>
             <button
               type="button"
-              onClick={startEditing}
+              onClick={() => onNavigate('movimientos')}
               className="text-xs font-medium text-emerald-400 hover:underline whitespace-nowrap shrink-0"
             >
-              Editar
+              Agregar
             </button>
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-white tabular-nums">
             {formatSoles(totalIncome)}
           </p>
           <p className="mt-1.5 text-xs text-zinc-500">
-            Base {formatSoles(monthlyBaseIncome)}
-            {extraIncomes.length > 0 && ` · +${formatSoles(extraIncomeTotal)} extras`}
+            {monthIncomes.length}{' '}
+            {monthIncomes.length === 1 ? 'ingreso en el mes' : 'ingresos en el mes'}
           </p>
         </div>
 
@@ -366,8 +410,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatSoles(totalExpenses)}
           </p>
           <p className="mt-1.5 text-xs text-zinc-500">
-            {expenses.length}{' '}
-            {expenses.length === 1 ? 'gasto registrado' : 'gastos registrados'}
+            {monthExpenses.length}{' '}
+            {monthExpenses.length === 1 ? 'gasto registrado' : 'gastos registrados'}
           </p>
         </div>
 
@@ -381,61 +425,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatSoles(balance)}
           </p>
           <p className="mt-1.5 text-xs text-zinc-500">
-            Ingreso menos gastos acumulados
+            Ingresos menos gastos del mes
           </p>
         </div>
       </section>
 
-      {/* Fila intermedia: Desglose por Categoría + Gráfico de Texto */}
+      {/* Fila intermedia: Desglose jerárquico de 4 ramas principales + Gráfico de Gemas */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 lg:col-span-7">
           <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
             <div>
               <h2 className="font-display text-base font-semibold text-white">
-                Gasto por categoría
+                Gastos por categoría principal
               </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Distribución en Comida, Transporte, Ocio y Otros
+                Suma acumulada de cada rama del árbol en {MONTHS[selectedMonth]}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('movimientos')}
+              onClick={() => onNavigate('arbol')}
               className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:underline whitespace-nowrap shrink-0"
             >
-              Ver todo
+              Ver árbol
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
           <div className="mt-5 space-y-4">
-            {categoryTotals.map((cat) => {
-              const Icon = CATEGORY_ICON[cat.id];
+            {levelOneBranches.map((branch) => {
+              const Icon = branch.icon;
               return (
-                <div key={cat.id} className="space-y-1.5">
+                <div key={branch.id} className="space-y-1.5">
                   <div className="flex items-center justify-between text-sm">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Icon className="h-4 w-4 shrink-0 text-zinc-400" />
                       <span className="font-medium text-zinc-200 truncate">
-                        {cat.code}. {cat.label}
-                      </span>
-                      <span className="text-xs text-zinc-500">
-                        · {cat.count} {cat.count === 1 ? 'mov.' : 'movs.'}
+                        {branch.id}. {branch.name}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
                       <span className="text-xs text-zinc-400">
-                        {Math.round(cat.share)}%
+                        {Math.round(branch.share)}%
                       </span>
                       <span className="font-semibold text-white">
-                        {formatSoles(cat.sum)}
+                        {formatSoles(branch.sum)}
                       </span>
                     </div>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-900">
                     <div
-                      className={`h-full rounded-full transition-all duration-200 ${cat.barColor}`}
-                      style={{ width: `${Math.min(100, cat.share)}%` }}
+                      className={`h-full rounded-full transition-all duration-200 ${branch.barColor}`}
+                      style={{ width: `${Math.min(100, branch.share)}%` }}
                     />
                   </div>
                 </div>
@@ -444,7 +485,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </section>
 
-        {/* Vista previa del Gráfico de Texto */}
+        {/* Vista previa del Gráfico de Texto con Gemas */}
         <section className="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-950 p-6 lg:col-span-5">
           <div>
             <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
@@ -550,18 +591,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       </div>
 
-      {/* Últimos movimientos */}
+      {/* Últimos movimientos del mes */}
       <section className="rounded-xl border border-zinc-800 bg-zinc-950">
         <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
           <div>
             <h2 className="font-display text-base font-semibold text-white">
-              Últimos gastos registrados
+              Últimos gastos en {MONTHS[selectedMonth]}
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Movimientos recientes ordenados del más actual al anterior
+              Movimientos recientes del mes seleccionado
             </p>
           </div>
-          {expenses.length > 0 && (
+          {monthExpenses.length > 0 && (
             <button
               type="button"
               onClick={() => onNavigate('movimientos')}
@@ -575,18 +616,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {recentExpenses.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <p className="text-sm font-medium text-zinc-200">
-              Aún no has registrado gastos este mes
+              No hay gastos registrados en {MONTHS[selectedMonth]}
             </p>
             <p className="mt-1 text-sm text-zinc-400">
-              Registra tu primer gasto en Comida, Transporte, Ocio u Otros para ver el
-              desglose y las alertas de presupuesto.
+              Registra un gasto o selecciona otro mes para ver tus movimientos.
             </p>
             <button
               type="button"
               onClick={onOpenExpenseModal}
               className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 whitespace-nowrap"
             >
-              Registrar primer gasto
+              Registrar gasto
             </button>
           </div>
         ) : (
@@ -601,25 +641,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/80">
-                {recentExpenses.map((expense) => {
-                  const meta = getCategoryMeta(expense.category);
-                  return (
-                    <tr key={expense.id} className="hover:bg-zinc-900/50">
-                      <td className="px-6 py-3 font-medium text-zinc-100">
-                        {expense.description}
-                      </td>
-                      <td className="px-6 py-3 text-zinc-400">
-                        {meta.code}. {meta.label}
-                      </td>
-                      <td className="px-6 py-3 font-mono text-xs text-zinc-400 tabular-nums">
-                        {formatShortDate(expense.date)}
-                      </td>
-                      <td className="px-6 py-3 text-right font-mono font-medium text-white tabular-nums">
-                        {formatSoles(expense.amount)}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {recentExpenses.map((expense) => (
+                  <tr key={expense.id} className="hover:bg-zinc-900/50">
+                    <td className="px-6 py-3 font-medium text-zinc-100">
+                      {expense.description}
+                    </td>
+                    <td className="px-6 py-3 text-zinc-400">
+                      {getCategoryName(categories, expense.categoryId)}
+                    </td>
+                    <td className="px-6 py-3 font-mono text-xs text-zinc-400 tabular-nums">
+                      {formatShortDate(expense.date)}
+                    </td>
+                    <td className="px-6 py-3 text-right font-mono font-medium text-white tabular-nums">
+                      {formatSoles(expense.amount)}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

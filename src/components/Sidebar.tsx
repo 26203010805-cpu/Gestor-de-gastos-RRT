@@ -2,6 +2,8 @@ import React from 'react';
 import {
   BarChart3,
   BookOpen,
+  CalendarRange,
+  FolderTree,
   LayoutDashboard,
   ListOrdered,
   Terminal,
@@ -24,6 +26,8 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'resumen', label: 'Resumen Mensual', icon: LayoutDashboard },
   { id: 'movimientos', label: 'Ingresos y Gastos', icon: ListOrdered },
+  { id: 'arbol', label: 'Árbol de Categorías', icon: FolderTree },
+  { id: 'anual', label: 'Historial Anual', icon: CalendarRange },
   { id: 'graficos', label: 'Gráfico de Texto', icon: BarChart3 },
   { id: 'consola', label: 'Consola C++', icon: Terminal },
   { id: 'manual', label: 'Manual y Respaldo', icon: BookOpen },

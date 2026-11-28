@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { CATEGORIES } from '../data/manualData';
-import { Expense, IncomeEntry } from '../types/finance';
+import { MONTHS, calculateCategoryMonthTotal } from '../data/manualData';
+import { CategoryNode, Expense, IncomeEntry } from '../types/finance';
 import { formatSoles, generateTextBars } from '../utils/format';
 
 interface TextGraphViewProps {
-  monthlyBaseIncome: number;
-  extraIncomes: IncomeEntry[];
-  budget: number;
+  categories: CategoryNode[];
+  selectedMonth: number;
+  onSelectMonth: (month: number) => void;
+  monthlyBudgets: Record<number, number>;
+  incomes: IncomeEntry[];
   expenses: Expense[];
 }
 
@@ -41,46 +43,52 @@ const GemStrip: React.FC<{
 );
 
 export const TextGraphView: React.FC<TextGraphViewProps> = ({
-  monthlyBaseIncome,
-  extraIncomes,
-  budget,
+  categories,
+  selectedMonth,
+  onSelectMonth,
+  monthlyBudgets,
+  incomes,
   expenses,
 }) => {
   const [unitStep, setUnitStep] = useState<number>(20);
   const [copied, setCopied] = useState(false);
 
-  const totalIncome =
-    monthlyBaseIncome + extraIncomes.reduce((acc, i) => acc + i.amount, 0);
-  const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0);
+  const budget = monthlyBudgets[selectedMonth] ?? 0;
+  const totalIncome = incomes
+    .filter((i) => i.month === selectedMonth)
+    .reduce((acc, i) => acc + i.amount, 0);
+  const totalExpenses = expenses
+    .filter((e) => e.month === selectedMonth)
+    .reduce((acc, e) => acc + e.amount, 0);
   const balance = totalIncome - totalExpenses;
 
   const incomeBars = generateTextBars(totalIncome, unitStep, 160);
   const budgetBars = generateTextBars(budget, unitStep, 160);
   const expenseBars = generateTextBars(totalExpenses, unitStep, 160);
 
-  const categoryRows = CATEGORIES.map((cat) => {
-    const sum = expenses
-      .filter((e) => e.category === cat.id)
-      .reduce((acc, e) => acc + e.amount, 0);
-    return {
-      ...cat,
-      sum,
-      bars: generateTextBars(sum, unitStep, 120),
-    };
-  });
+  const branchRows = categories
+    .filter((c) => c.parentId === 0)
+    .sort((a, b) => a.id - b.id)
+    .map((branch) => {
+      const sum = calculateCategoryMonthTotal(
+        categories,
+        expenses,
+        branch.id,
+        selectedMonth
+      );
+      return {
+        ...branch,
+        sum,
+        bars: generateTextBars(sum, unitStep, 120),
+      };
+    });
 
   const plainTextReport = [
-    '========== RESUMEN ==========',
+    `========== RESUMEN (${MONTHS[selectedMonth]}) ==========`,
     `Ingreso mensual: ${formatSoles(totalIncome)}`,
     `Presupuesto:     ${formatSoles(budget)}`,
     `Total gastos:    ${formatSoles(totalExpenses)}`,
     `Saldo:           ${formatSoles(balance)}`,
-    '',
-    totalExpenses > budget && budget > 0
-      ? `*** ALERTA: Has superado tu presupuesto! ***\nTe pasaste por: ${formatSoles(
-          totalExpenses - budget
-        )}`
-      : 'Estas dentro de tu presupuesto.',
     '',
     `--- GRAFICO DE TEXTO (cada gema = S/ ${unitStep}) ---`,
     `Ingresos:    ${'◆'.repeat(Math.min(incomeBars.totalBars, 200))} ${formatSoles(
@@ -93,12 +101,12 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
       totalExpenses
     )} (${expenseBars.totalBars} gemas)`,
     '',
-    '--- DESGLOSE POR CATEGORIA ---',
-    ...categoryRows.map(
+    '--- DESGLOSE POR RAMA PRINCIPAL ---',
+    ...branchRows.map(
       (c) =>
-        `${c.label.padEnd(11, ' ')}: ${'◆'.repeat(
-          Math.min(c.bars.totalBars, 120)
-        )} ${formatSoles(c.sum)}`
+        `${c.name}: ${'◆'.repeat(Math.min(c.bars.totalBars, 120))} ${formatSoles(
+          c.sum
+        )}`
     ),
   ].join('\n');
 
@@ -117,10 +125,10 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
   return (
     <div className="space-y-6">
       <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-6">
-        <div className="flex flex-col justify-between gap-4 border-b border-zinc-800 pb-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col justify-between gap-4 border-b border-zinc-800 pb-4 lg:flex-row lg:items-center">
           <div>
             <h2 className="font-display text-base font-semibold text-white">
-              Gráfico de texto (gemas)
+              Gráfico de texto (gemas) — {MONTHS[selectedMonth]}
             </h2>
             <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
               <span>Cada gema</span>
@@ -137,6 +145,19 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <select
+              aria-label="Mes del gráfico"
+              value={selectedMonth}
+              onChange={(e) => onSelectMonth(Number(e.target.value))}
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white focus:border-emerald-500 focus:outline-none"
+            >
+              {MONTHS.map((m, idx) => (
+                <option key={m} value={idx}>
+                  {m}
+                </option>
+              ))}
+            </select>
+
             <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 p-1">
               {[10, 20, 50].map((step) => (
                 <button
@@ -186,7 +207,7 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
 
           <div className="mt-4 space-y-3.5">
             <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
-              <span className="w-28 shrink-0 text-emerald-400">Ingresos:</span>
+              <span className="w-40 shrink-0 text-emerald-400">Ingresos:</span>
               <div className="min-w-0 flex-1">
                 <GemStrip
                   count={incomeBars.renderedBars.length}
@@ -199,7 +220,7 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
             </div>
 
             <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
-              <span className="w-28 shrink-0 text-sky-400">Presupuesto:</span>
+              <span className="w-40 shrink-0 text-sky-400">Presupuesto:</span>
               <div className="min-w-0 flex-1">
                 <GemStrip
                   count={budgetBars.renderedBars.length}
@@ -212,7 +233,7 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
             </div>
 
             <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
-              <span className="w-28 shrink-0 text-amber-400">Gastos:</span>
+              <span className="w-40 shrink-0 text-amber-400">Gastos:</span>
               <div className="min-w-0 flex-1">
                 <GemStrip
                   count={expenseBars.renderedBars.length}
@@ -226,22 +247,22 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
           </div>
 
           <div className="mt-6 border-t border-zinc-800 pt-4">
-            <p className="text-zinc-500">--- DESGLOSE POR CATEGORIA ---</p>
+            <p className="text-zinc-500">--- DESGLOSE POR RAMA DEL ARBOL ---</p>
             <div className="mt-3 space-y-3">
-              {categoryRows.map((cat) => (
+              {branchRows.map((branch) => (
                 <div
-                  key={cat.id}
+                  key={branch.id}
                   className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3"
                 >
-                  <span className="w-28 shrink-0 text-zinc-300">
-                    {cat.code}. {cat.label}:
+                  <span className="w-40 shrink-0 truncate text-zinc-300">
+                    {branch.id}. {branch.name}:
                   </span>
                   <div className="min-w-0 flex-1">
                     <GemStrip
-                      count={cat.bars.renderedBars.length}
-                      truncated={cat.bars.truncated}
-                      total={cat.bars.totalBars}
-                      amount={cat.sum}
+                      count={branch.bars.renderedBars.length}
+                      truncated={branch.bars.truncated}
+                      total={branch.bars.totalBars}
+                      amount={branch.sum}
                     />
                   </div>
                 </div>
@@ -254,7 +275,7 @@ export const TextGraphView: React.FC<TextGraphViewProps> = ({
       {/* Comparativa gráfica proporcional */}
       <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-6">
         <h2 className="font-display text-base font-semibold text-white">
-          Comparativa proporcional
+          Comparativa proporcional ({MONTHS[selectedMonth]})
         </h2>
         <p className="mt-0.5 text-xs text-zinc-400">
           Relación visual entre ingreso disponible, tope presupuestario y gasto real

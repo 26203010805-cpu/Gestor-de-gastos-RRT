@@ -1,17 +1,24 @@
-export type CategoryId = 'comida' | 'transporte' | 'ocio' | 'otros';
-
 export type NavSection =
   | 'resumen'
   | 'movimientos'
+  | 'arbol'
+  | 'anual'
   | 'graficos'
   | 'consola'
   | 'manual';
 
+export interface CategoryNode {
+  id: number;
+  name: string;
+  parentId: number | null;
+}
+
 export interface Expense {
   id: string;
-  category: CategoryId;
+  categoryId: number;
   amount: number;
   description: string;
+  month: number; // 0 = Enero .. 11 = Diciembre
   date: string;
   createdAt: number;
 }
@@ -20,6 +27,7 @@ export interface IncomeEntry {
   id: string;
   source: string;
   amount: number;
+  month: number; // 0 = Enero .. 11 = Diciembre
   date: string;
   createdAt: number;
 }
@@ -32,9 +40,10 @@ export interface UsabilityFeedback {
 }
 
 export interface FinanceState {
-  monthlyBaseIncome: number;
+  categories: CategoryNode[];
+  monthlyBudgets: Record<number, number>;
   extraIncomes: IncomeEntry[];
-  budget: number;
   expenses: Expense[];
+  selectedMonth: number;
   feedback: UsabilityFeedback | null;
 }

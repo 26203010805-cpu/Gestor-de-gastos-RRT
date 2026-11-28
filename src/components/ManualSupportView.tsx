@@ -12,13 +12,14 @@ import {
 } from 'lucide-react';
 import {
   GLOSSARY_ITEMS,
-  IMPROVED_CPP_CODE,
+  HIERARCHICAL_CPP_CODE,
+  INITIAL_CATEGORIES,
+  MONTHS,
   ORIGINAL_CPP_CODE,
   TEAM_MEMBERS,
-  getCategoryMeta,
+  getCategoryName,
 } from '../data/manualData';
 import { FinanceState, UsabilityFeedback } from '../types/finance';
-import { formatSoles } from '../utils/format';
 
 interface ManualSupportViewProps {
   state: FinanceState;
@@ -35,7 +36,9 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
   onResetEmpty,
   onSaveFeedback,
 }) => {
-  const [codeTab, setCodeTab] = useState<'mejorado' | 'original'>('mejorado');
+  const [codeTab, setCodeTab] = useState<'jerarquico' | 'original'>(
+    'jerarquico'
+  );
   const [copiedCode, setCopiedCode] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
@@ -62,17 +65,18 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
   };
 
   const handleExportCsv = () => {
-    const header = ['Tipo', 'Categoria', 'Detalle', 'Fecha', 'Monto (S/)'];
+    const header = [
+      'Tipo',
+      'Mes',
+      'Categoria',
+      'Detalle',
+      'Fecha',
+      'Monto (S/)',
+    ];
     const rows = [
-      [
-        'Ingreso Base',
-        'Ingreso',
-        'Ingreso mensual base',
-        '-',
-        state.monthlyBaseIncome.toFixed(2),
-      ],
       ...state.extraIncomes.map((i) => [
-        'Ingreso Extra',
+        'Ingreso',
+        MONTHS[i.month] ?? MONTHS[0],
         'Ingreso',
         `"${i.source.replace(/"/g, '""')}"`,
         i.date,
@@ -80,7 +84,8 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
       ]),
       ...state.expenses.map((e) => [
         'Gasto',
-        getCategoryMeta(e.category).label,
+        MONTHS[e.month] ?? MONTHS[0],
+        `"${getCategoryName(state.categories, e.categoryId).replace(/"/g, '""')}"`,
         `"${e.description.replace(/"/g, '""')}"`,
         e.date,
         e.amount.toFixed(2),
@@ -112,18 +117,29 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
       try {
         const parsed = JSON.parse(String(reader.result));
         if (
-          typeof parsed.monthlyBaseIncome !== 'number' ||
-          typeof parsed.budget !== 'number' ||
+          !Array.isArray(parsed.categories) ||
           !Array.isArray(parsed.expenses)
         ) {
           setImportError(
-            'El archivo JSON no tiene el formato válido de GPA.'
+            'El archivo JSON no tiene el formato válido del árbol de categorías de GPA.'
           );
           return;
         }
         onImportState({
-          monthlyBaseIncome: Math.max(0, parsed.monthlyBaseIncome),
-          budget: Math.max(0, parsed.budget),
+          categories:
+            parsed.categories.length > 0
+              ? parsed.categories
+              : INITIAL_CATEGORIES,
+          monthlyBudgets:
+            parsed.monthlyBudgets && typeof parsed.monthlyBudgets === 'object'
+              ? parsed.monthlyBudgets
+              : {},
+          selectedMonth:
+            typeof parsed.selectedMonth === 'number' &&
+            parsed.selectedMonth >= 0 &&
+            parsed.selectedMonth <= 11
+              ? parsed.selectedMonth
+              : 10,
           extraIncomes: Array.isArray(parsed.extraIncomes)
             ? parsed.extraIncomes
             : [],
@@ -140,7 +156,8 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
   };
 
   const handleCopyCode = async () => {
-    const code = codeTab === 'mejorado' ? IMPROVED_CPP_CODE : ORIGINAL_CPP_CODE;
+    const code =
+      codeTab === 'jerarquico' ? HIERARCHICAL_CPP_CODE : ORIGINAL_CPP_CODE;
     try {
       await navigator.clipboard.writeText(code);
       setCopiedCode(true);
@@ -171,8 +188,8 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
             Respaldo y guardado en archivo
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Tus cambios se guardan automáticamente en este navegador, y puedes
-            exportarlos o restaurarlos en archivos locales
+            Tus categorías, presupuestos y movimientos de los 12 meses se
+            guardan automáticamente en este navegador y puedes exportarlos
           </p>
         </div>
 
@@ -217,7 +234,7 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
             className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="h-4 w-4" />
-            Restaurar ejemplo (S/ 2,000)
+            Restaurar datos de ejemplo
           </button>
 
           <button
@@ -226,7 +243,7 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
             className="inline-flex items-center gap-2 rounded-lg border border-red-900/70 bg-zinc-900 px-4 py-2 text-xs font-medium text-red-400 hover:bg-red-950/50 whitespace-nowrap shrink-0"
           >
             <Trash2 className="h-4 w-4" />
-            Iniciar mes en cero
+            Iniciar en cero
           </button>
         </div>
 
@@ -243,15 +260,15 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
 
         <div className="mt-4 grid grid-cols-1 gap-3 border-t border-zinc-800 pt-4 text-xs text-zinc-400 sm:grid-cols-3">
           <div>
-            Ingreso configurado:{' '}
+            Categorías en el árbol:{' '}
             <span className="font-mono font-semibold text-white tabular-nums">
-              {formatSoles(state.monthlyBaseIncome)}
+              {state.categories.filter((c) => c.id !== 0).length}
             </span>
           </div>
           <div>
-            Presupuesto límite:{' '}
+            Ingresos registrados:{' '}
             <span className="font-mono font-semibold text-white tabular-nums">
-              {formatSoles(state.budget)}
+              {state.extraIncomes.length}
             </span>
           </div>
           <div>
@@ -319,7 +336,9 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
                 onChange={(e) => setEaseOfUse(e.target.value)}
                 className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
               >
-                <option value="Muy fácil e intuitiva">Muy fácil e intuitiva</option>
+                <option value="Muy fácil e intuitiva">
+                  Muy fácil e intuitiva
+                </option>
                 <option value="Fácil, cumple lo necesario">
                   Fácil, cumple lo necesario
                 </option>
@@ -343,7 +362,7 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
               rows={2}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="Escribe qué te pareció el control de presupuesto, alertas o categorías..."
+              placeholder="Escribe qué te pareció el árbol jerárquico, el historial anual o las alertas..."
               className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
@@ -380,8 +399,8 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
                 Código fuente en C++ (Dev-C++)
               </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Compara el código original del manual con la versión refactorizada que
-                aplica todas las mejoras de mantenimiento
+                Compara la nueva arquitectura con árbol jerárquico y 12 meses
+                frente a la versión inicial del manual
               </p>
             </div>
           </div>
@@ -390,14 +409,14 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
             <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 p-1">
               <button
                 type="button"
-                onClick={() => setCodeTab('mejorado')}
+                onClick={() => setCodeTab('jerarquico')}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  codeTab === 'mejorado'
+                  codeTab === 'jerarquico'
                     ? 'bg-zinc-800 text-white'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Código mejorado
+                Árbol jerárquico (Actual)
               </button>
               <button
                 type="button"
@@ -408,7 +427,7 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Original del manual
+                Versión inicial
               </button>
             </div>
 
@@ -434,7 +453,9 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
 
         <pre className="mt-4 max-h-96 overflow-auto rounded-lg border border-zinc-800 bg-black p-4 font-mono text-xs leading-6 text-zinc-100">
           <code>
-            {codeTab === 'mejorado' ? IMPROVED_CPP_CODE : ORIGINAL_CPP_CODE}
+            {codeTab === 'jerarquico'
+              ? HIERARCHICAL_CPP_CODE
+              : ORIGINAL_CPP_CODE}
           </code>
         </pre>
       </section>
@@ -474,7 +495,8 @@ export const ManualSupportView: React.FC<ManualSupportViewProps> = ({
             Integrantes del proyecto
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
-            RRT-Incorporation · Universidad Nacional Tecnológica de Lima Sur (UNTELS)
+            RRT-Incorporation · Universidad Nacional Tecnológica de Lima Sur
+            (UNTELS)
           </p>
           <ul className="mt-4 divide-y divide-zinc-800/80 text-sm text-zinc-300">
             {TEAM_MEMBERS.map((member) => (

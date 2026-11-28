@@ -5,6 +5,8 @@
 
 import { useEffect, useState } from 'react';
 import { Menu, Plus } from 'lucide-react';
+import { AnnualHistoryView } from './components/AnnualHistoryView';
+import { CategoryTreeView } from './components/CategoryTreeView';
 import { ConsoleSimulatorView } from './components/ConsoleSimulatorView';
 import { DashboardView } from './components/DashboardView';
 import { ExpenseModal } from './components/ExpenseModal';
@@ -12,9 +14,13 @@ import { ManualSupportView } from './components/ManualSupportView';
 import { MovementsView } from './components/MovementsView';
 import { Sidebar } from './components/Sidebar';
 import { TextGraphView } from './components/TextGraphView';
-import { EMPTY_STATE, INITIAL_SAMPLE_STATE } from './data/manualData';
 import {
-  CategoryId,
+  EMPTY_STATE,
+  INITIAL_CATEGORIES,
+  INITIAL_SAMPLE_STATE,
+} from './data/manualData';
+import {
+  CategoryNode,
   Expense,
   FinanceState,
   IncomeEntry,
@@ -28,9 +34,18 @@ const LEGACY_STORAGE_KEY = 'vilagastos_state_v1';
 const SECTION_TITLES: Record<NavSection, string> = {
   resumen: 'Resumen Mensual',
   movimientos: 'Ingresos y Gastos',
+  arbol: 'Árbol de Categorías',
+  anual: 'Historial Anual',
   graficos: 'Gráfico de Texto',
   consola: 'Consola C++',
   manual: 'Manual y Respaldo',
+};
+
+const LEGACY_CATEGORY_MAP: Record<string, number> = {
+  comida: 5,
+  transporte: 6,
+  ocio: 15,
+  otros: 4,
 };
 
 function loadInitialState(): FinanceState {
@@ -39,22 +54,100 @@ function loadInitialState(): FinanceState {
       localStorage.getItem(STORAGE_KEY) ??
       localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return INITIAL_SAMPLE_STATE;
-    const parsed = JSON.parse(raw) as Partial<FinanceState>;
+
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+
+    // Formato jerárquico actual
     if (
-      typeof parsed.monthlyBaseIncome === 'number' &&
-      typeof parsed.budget === 'number' &&
-      Array.isArray(parsed.expenses)
+      Array.isArray(parsed.categories) &&
+      Array.isArray(parsed.expenses) &&
+      typeof parsed.selectedMonth === 'number'
     ) {
       return {
-        monthlyBaseIncome: parsed.monthlyBaseIncome,
+        categories:
+          parsed.categories.length > 0
+            ? (parsed.categories as CategoryNode[])
+            : INITIAL_CATEGORIES,
+        monthlyBudgets:
+          parsed.monthlyBudgets && typeof parsed.monthlyBudgets === 'object'
+            ? (parsed.monthlyBudgets as Record<number, number>)
+            : {},
+        selectedMonth:
+          parsed.selectedMonth >= 0 && parsed.selectedMonth <= 11
+            ? parsed.selectedMonth
+            : 10,
         extraIncomes: Array.isArray(parsed.extraIncomes)
-          ? parsed.extraIncomes
+          ? (parsed.extraIncomes as IncomeEntry[])
           : [],
-        budget: parsed.budget,
-        expenses: parsed.expenses,
-        feedback: parsed.feedback ?? null,
+        expenses: parsed.expenses as Expense[],
+        feedback: (parsed.feedback as UsabilityFeedback | null) ?? null,
       };
     }
+
+    // Migración automática desde el formato anterior (mensual único)
+    if (
+      typeof parsed.monthlyBaseIncome === 'number' &&
+      Array.isArray(parsed.expenses)
+    ) {
+      const defaultMonth = 10; // Noviembre
+      const migratedIncomes: IncomeEntry[] = [];
+      if (parsed.monthlyBaseIncome > 0) {
+        migratedIncomes.push({
+          id: 'migrated-base-inc',
+          source: 'Ingreso mensual base',
+          amount: parsed.monthlyBaseIncome,
+          month: defaultMonth,
+          date: new Date().toISOString().slice(0, 10),
+          createdAt: Date.now(),
+        });
+      }
+      if (Array.isArray(parsed.extraIncomes)) {
+        for (const inc of parsed.extraIncomes as Array<
+          Partial<IncomeEntry>
+        >) {
+          if (typeof inc.amount === 'number' && typeof inc.source === 'string') {
+            migratedIncomes.push({
+              id: inc.id ?? `inc-mig-${Math.random().toString(36).slice(2, 7)}`,
+              source: inc.source,
+              amount: inc.amount,
+              month: typeof inc.month === 'number' ? inc.month : defaultMonth,
+              date: inc.date ?? new Date().toISOString().slice(0, 10),
+              createdAt: inc.createdAt ?? Date.now(),
+            });
+          }
+        }
+      }
+
+      const migratedExpenses: Expense[] = (
+        parsed.expenses as Array<
+          Partial<Expense> & { category?: string }
+        >
+      ).map((exp, idx) => ({
+        id: exp.id ?? `exp-mig-${idx}`,
+        categoryId:
+          typeof exp.categoryId === 'number'
+            ? exp.categoryId
+            : (LEGACY_CATEGORY_MAP[exp.category ?? 'otros'] ?? 4),
+        amount: typeof exp.amount === 'number' ? exp.amount : 0,
+        description: exp.description ?? 'Gasto registrado',
+        month: typeof exp.month === 'number' ? exp.month : defaultMonth,
+        date: exp.date ?? new Date().toISOString().slice(0, 10),
+        createdAt: exp.createdAt ?? Date.now(),
+      }));
+
+      return {
+        categories: INITIAL_CATEGORIES,
+        monthlyBudgets:
+          typeof parsed.budget === 'number'
+            ? { [defaultMonth]: parsed.budget }
+            : {},
+        selectedMonth: defaultMonth,
+        extraIncomes: migratedIncomes,
+        expenses: migratedExpenses,
+        feedback: (parsed.feedback as UsabilityFeedback | null) ?? null,
+      };
+    }
+
     return INITIAL_SAMPLE_STATE;
   } catch {
     return INITIAL_SAMPLE_STATE;
@@ -84,30 +177,56 @@ export default function App() {
     }
   };
 
-  const handleUpdateConfig = (nextIncome: number, nextBudget: number) => {
+  const handleSelectMonth = (month: number) => {
     setState((prev) => ({
       ...prev,
-      monthlyBaseIncome: nextIncome,
-      budget: nextBudget,
+      selectedMonth: month,
     }));
   };
 
+  const handleUpdateMonthBudget = (month: number, nextBudget: number) => {
+    setState((prev) => ({
+      ...prev,
+      monthlyBudgets: {
+        ...prev.monthlyBudgets,
+        [month]: nextBudget,
+      },
+    }));
+  };
+
+  const handleAddCategory = (parentId: number, name: string) => {
+    setState((prev) => {
+      const nextId =
+        prev.categories.reduce((max, c) => Math.max(max, c.id), 0) + 1;
+      return {
+        ...prev,
+        categories: [
+          ...prev.categories,
+          { id: nextId, name, parentId },
+        ],
+      };
+    });
+  };
+
   const handleAddExpense = (data: {
-    category: CategoryId;
+    categoryId: number;
     amount: number;
     description: string;
+    month: number;
     date: string;
   }) => {
     const entry: Expense = {
       id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      category: data.category,
+      categoryId: data.categoryId,
       amount: data.amount,
       description: data.description,
+      month: data.month,
       date: data.date,
       createdAt: Date.now(),
     };
     setState((prev) => ({
       ...prev,
+      selectedMonth: data.month,
       expenses: [entry, ...prev.expenses],
     }));
   };
@@ -122,17 +241,20 @@ export default function App() {
   const handleAddExtraIncome = (data: {
     source: string;
     amount: number;
+    month: number;
     date: string;
   }) => {
     const entry: IncomeEntry = {
       id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       source: data.source,
       amount: data.amount,
+      month: data.month,
       date: data.date,
       createdAt: Date.now(),
     };
     setState((prev) => ({
       ...prev,
+      selectedMonth: data.month,
       extraIncomes: [entry, ...prev.extraIncomes],
     }));
   };
@@ -145,16 +267,18 @@ export default function App() {
   };
 
   const handleApplyConsoleSession = (data: {
-    income: number;
-    budget: number;
+    categories: CategoryNode[];
+    incomes: IncomeEntry[];
     expenses: Expense[];
   }) => {
+    const latestMonth =
+      data.expenses[0]?.month ?? data.incomes[0]?.month ?? state.selectedMonth;
     setState((prev) => ({
       ...prev,
-      monthlyBaseIncome: data.income,
-      extraIncomes: [],
-      budget: data.budget,
+      categories: data.categories,
+      extraIncomes: data.incomes,
       expenses: data.expenses,
+      selectedMonth: latestMonth,
     }));
     setActiveSection('resumen');
   };
@@ -188,7 +312,10 @@ export default function App() {
               <Menu className="h-5 w-5" />
             </button>
 
-            <nav aria-label="Ruta actual" className="flex items-center gap-2.5 text-sm min-w-0">
+            <nav
+              aria-label="Ruta actual"
+              className="flex items-center gap-2.5 text-sm min-w-0"
+            >
               <span className="flex h-7 w-9 shrink-0 items-center justify-center rounded-md bg-white p-0.5">
                 <img
                   src="/assets/aistudio/image_87a5e2d9.png"
@@ -202,7 +329,10 @@ export default function App() {
               <span className="text-xs sm:text-sm text-zinc-400 truncate">
                 RRT-Incorporation
               </span>
-              <span className="hidden text-zinc-700 md:inline" aria-hidden="true">
+              <span
+                className="hidden text-zinc-700 md:inline"
+                aria-hidden="true"
+              >
                 /
               </span>
               <h1 className="hidden font-display font-medium text-zinc-300 truncate md:block">
@@ -224,11 +354,13 @@ export default function App() {
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
           {activeSection === 'resumen' && (
             <DashboardView
-              monthlyBaseIncome={state.monthlyBaseIncome}
-              extraIncomes={state.extraIncomes}
-              budget={state.budget}
+              categories={state.categories}
+              selectedMonth={state.selectedMonth}
+              onSelectMonth={handleSelectMonth}
+              monthlyBudgets={state.monthlyBudgets}
+              incomes={state.extraIncomes}
               expenses={state.expenses}
-              onUpdateConfig={handleUpdateConfig}
+              onUpdateMonthBudget={handleUpdateMonthBudget}
               onNavigate={setActiveSection}
               onOpenExpenseModal={() => setExpenseModalOpen(true)}
             />
@@ -236,24 +368,47 @@ export default function App() {
 
           {activeSection === 'movimientos' && (
             <MovementsView
-              monthlyBaseIncome={state.monthlyBaseIncome}
-              extraIncomes={state.extraIncomes}
+              categories={state.categories}
+              selectedMonth={state.selectedMonth}
+              onSelectMonth={handleSelectMonth}
+              incomes={state.extraIncomes}
               expenses={state.expenses}
               onAddExpense={handleAddExpense}
               onDeleteExpense={handleDeleteExpense}
               onAddExtraIncome={handleAddExtraIncome}
               onDeleteExtraIncome={handleDeleteExtraIncome}
-              onUpdateBaseIncome={(amount) =>
-                setState((prev) => ({ ...prev, monthlyBaseIncome: amount }))
-              }
+            />
+          )}
+
+          {activeSection === 'arbol' && (
+            <CategoryTreeView
+              categories={state.categories}
+              expenses={state.expenses}
+              selectedMonth={state.selectedMonth}
+              onSelectMonth={handleSelectMonth}
+              onAddCategory={handleAddCategory}
+            />
+          )}
+
+          {activeSection === 'anual' && (
+            <AnnualHistoryView
+              incomes={state.extraIncomes}
+              expenses={state.expenses}
+              selectedMonth={state.selectedMonth}
+              onInspectMonth={(month) => {
+                handleSelectMonth(month);
+                setActiveSection('resumen');
+              }}
             />
           )}
 
           {activeSection === 'graficos' && (
             <TextGraphView
-              monthlyBaseIncome={state.monthlyBaseIncome}
-              extraIncomes={state.extraIncomes}
-              budget={state.budget}
+              categories={state.categories}
+              selectedMonth={state.selectedMonth}
+              onSelectMonth={handleSelectMonth}
+              monthlyBudgets={state.monthlyBudgets}
+              incomes={state.extraIncomes}
               expenses={state.expenses}
             />
           )}
@@ -279,6 +434,10 @@ export default function App() {
       <ExpenseModal
         isOpen={expenseModalOpen}
         onClose={() => setExpenseModalOpen(false)}
+        categories={state.categories}
+        defaultMonth={state.selectedMonth}
+        incomes={state.extraIncomes}
+        expenses={state.expenses}
         onAddExpense={handleAddExpense}
       />
     </div>
