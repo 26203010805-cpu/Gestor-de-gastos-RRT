@@ -208,6 +208,58 @@ export default function App() {
     });
   };
 
+  const handleUpdateCategory = (
+    id: number,
+    name: string,
+    parentId: number | null
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      categories: prev.categories.map((cat) => {
+        if (cat.id !== id) return cat;
+        return {
+          ...cat,
+          name,
+          parentId: id === 0 ? null : parentId,
+        };
+      }),
+    }));
+  };
+
+  const handleDeleteCategory = (id: number) => {
+    if (id === 0) return;
+    setState((prev) => {
+      const target = prev.categories.find((c) => c.id === id);
+      if (!target) return prev;
+
+      const parentForChildren = target.parentId ?? 0;
+      const remainingCategories = prev.categories
+        .filter((c) => c.id !== id)
+        .map((c) =>
+          c.parentId === id ? { ...c, parentId: parentForChildren } : c
+        );
+
+      const fallbackExpenseCategory =
+        target.parentId !== null && target.parentId !== 0
+          ? target.parentId
+          : (remainingCategories.find((c) => c.id === 4)?.id ??
+              remainingCategories.find((c) => c.id !== 0)?.id ??
+              0);
+
+      const updatedExpenses = prev.expenses.map((exp) =>
+        exp.categoryId === id
+          ? { ...exp, categoryId: fallbackExpenseCategory }
+          : exp
+      );
+
+      return {
+        ...prev,
+        categories: remainingCategories,
+        expenses: updatedExpenses,
+      };
+    });
+  };
+
   const handleAddExpense = (data: {
     categoryId: number;
     amount: number;
@@ -387,6 +439,8 @@ export default function App() {
               selectedMonth={state.selectedMonth}
               onSelectMonth={handleSelectMonth}
               onAddCategory={handleAddCategory}
+              onUpdateCategory={handleUpdateCategory}
+              onDeleteCategory={handleDeleteCategory}
             />
           )}
 

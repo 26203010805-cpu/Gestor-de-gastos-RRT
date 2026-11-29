@@ -57,6 +57,11 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
 
   // Expense form state
   const [categoryId, setCategoryId] = useState<number>(5);
+  const effectiveCategoryId = orderedCategories.some(
+    (o) => o.node.id === categoryId
+  )
+    ? categoryId
+    : (orderedCategories[0]?.node.id ?? 0);
   const [expenseMonth, setExpenseMonth] = useState<number>(selectedMonth);
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseDesc, setExpenseDesc] = useState('');
@@ -131,11 +136,11 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
 
   const commitExpense = (amountValue: number) => {
     onAddExpense({
-      categoryId,
+      categoryId: effectiveCategoryId,
       amount: amountValue,
       description:
         expenseDesc.trim() ||
-        `Gasto en ${getCategoryName(categories, categoryId)}`,
+        `Gasto en ${getCategoryName(categories, effectiveCategoryId)}`,
       month: expenseMonth,
       date: expenseDate || getTodayIso(),
     });
@@ -310,7 +315,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                   </label>
                   <select
                     id="mov-categoria"
-                    value={categoryId}
+                    value={effectiveCategoryId}
                     onChange={(e) => setCategoryId(Number(e.target.value))}
                     className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
                   >
